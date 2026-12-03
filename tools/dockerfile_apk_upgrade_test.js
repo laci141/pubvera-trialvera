@@ -1,10 +1,13 @@
-// Dockerfile apk upgrade test (OpenSSL CVEs fixed in 3.5.9-r1, zlib CVE-2026-4738).
+// Dockerfile apk upgrade test (OpenSSL CVEs fixed in 3.5.9-r1, zlib CVE-2026-4738,
+// busybox CVE-2026-140044 fixed in 1.37.0-r32).
 //
 // Run: node tools/dockerfile_apk_upgrade_test.js [path/to/Dockerfile]
 //
 // Asserts on the final stage (after the last FROM), comment lines skipped:
 //   exactly one line contains "apk upgrade"; it has --no-cache, zlib,
-//   libcrypto3 and libssl3; no "apk upgrade" without a package name; that
+//   libcrypto3, libssl3, busybox, busybox-binsh and ssl_client (whole
+//   words, so busybox-binsh cannot satisfy busybox); no "apk upgrade"
+//   without a package name; that
 //   line comes before the USER line; the final stage has a USER line.
 "use strict";
 const fs = require("fs");
@@ -49,6 +52,9 @@ check("apk upgrade uses --no-cache", args.includes("--no-cache"));
 check("apk upgrade names zlib", args.includes("zlib"));
 check("apk upgrade names libcrypto3", args.includes("libcrypto3"));
 check("apk upgrade names libssl3", args.includes("libssl3"));
+check("apk upgrade names busybox", args.includes("busybox"));
+check("apk upgrade names busybox-binsh", args.includes("busybox-binsh"));
+check("apk upgrade names ssl_client", args.includes("ssl_client"));
 let bare = false;
 stage.forEach((l) => {
   l.split("apk upgrade").slice(1).forEach((rest) => {

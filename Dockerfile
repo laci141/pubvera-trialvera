@@ -49,7 +49,10 @@ FROM alpine:3.24
 # --only-fixed); a bare apk upgrade would pull in every package.
 # OpenSSL CVEs (libcrypto3, libssl3) are fixed in 3.5.9-r1; both are upgraded
 # by name with zlib, never a bare apk upgrade.
-RUN apk add --no-cache ca-certificates && apk upgrade --no-cache zlib libcrypto3 libssl3 && adduser -D -u 10001 app
+# busybox, busybox-binsh and ssl_client are upgraded by name for busybox
+# CVE-2026-140044 (fixed in 1.37.0-r32), measured with grype 0.122.1 on
+# 2026-12-02 for pubvera-bibliovera; a bare apk upgrade is still avoided.
+RUN apk add --no-cache ca-certificates && apk upgrade --no-cache zlib libcrypto3 libssl3 busybox busybox-binsh ssl_client && adduser -D -u 10001 app
 WORKDIR /app
 COPY --from=web-builder /out/server ./server
 COPY --from=cli-builder /go/bin/clinical-trials-pp-cli ./bin/clinical-trials-pp-cli
