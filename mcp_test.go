@@ -407,8 +407,8 @@ const (
 	fixtureSimilar  = `{"seed_id":"NCT01234567","seed_title":"T","match_basis":"condition","total_found":3,"matches":[{"id":"NCT07654321","score":3}]}` + "\n"
 )
 
-// T1: exactly the four tools, read-only, with the right required fields.
-func TestMCPListsFourReadOnlyTools(t *testing.T) {
+// T1: exactly the five tools, read-only, with the right required fields.
+func TestMCPListsFiveReadOnlyTools(t *testing.T) {
 	useMCPStub(t, searchFixture(), 0, "")
 	cs := connectMCP(t, serveTest(t))
 	res, err := cs.ListTools(context.Background(), nil)
@@ -416,10 +416,14 @@ func TestMCPListsFourReadOnlyTools(t *testing.T) {
 		t.Fatalf("tools/list: %v", err)
 	}
 	wantRequired := map[string][]string{
-		"search_trials":  {"query"},
-		"trial_risk":     {"nct_id"},
-		"trial_timeline": {"nct_id"},
-		"similar_trials": {"nct_id"},
+		"search_trials":     {"query"},
+		"trial_risk":        {"nct_id"},
+		"trial_timeline":    {"nct_id"},
+		"similar_trials":    {"nct_id"},
+		"recruiting_trials": {"condition"},
+	}
+	if len(res.Tools) != 5 {
+		t.Errorf("tools/list has %d tools, want 5", len(res.Tools))
 	}
 	var names []string
 	for _, tool := range res.Tools {
@@ -457,7 +461,7 @@ func TestMCPListsFourReadOnlyTools(t *testing.T) {
 		}
 	}
 	sort.Strings(names)
-	if want := []string{"search_trials", "similar_trials", "trial_risk", "trial_timeline"}; !reflect.DeepEqual(names, want) {
+	if want := []string{"recruiting_trials", "search_trials", "similar_trials", "trial_risk", "trial_timeline"}; !reflect.DeepEqual(names, want) {
 		t.Errorf("tools %v, want %v", names, want)
 	}
 }
@@ -471,10 +475,14 @@ func TestMCPToolDescriptions(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := map[string][]string{
-		"search_trials":  {"full-text search", "ClinicalTrials.gov", "no condition filter", "total", "registry's order", "100"},
-		"trial_risk":     {"0-100", "status and termination history", "enrollment", "geographic breadth", "sponsor track record", "phase", "points"},
-		"trial_timeline": {"start", "primary completion", "completion", "last-update", "omitted"},
-		"similar_trials": {"primary condition", "+2", "+1 per additional shared condition", "+1 per shared intervention word", "no ML"},
+		"search_trials":     {"full-text search", "ClinicalTrials.gov", "no condition filter", "total", "registry's order", "100", "For recruiting trials of a condition use recruiting_trials."},
+		"trial_risk":        {"0-100", "status and termination history", "enrollment", "geographic breadth", "sponsor track record", "phase", "points"},
+		"trial_timeline":    {"start", "primary completion", "completion", "last-update", "omitted"},
+		"similar_trials":    {"primary condition", "+2", "+1 per additional shared condition", "+1 per shared intervention word", "no ML", "total_found is the number of matches returned after the limit, not a total."},
+		"recruiting_trials": {"condition field", "RECRUITING", "NOT_YET_RECRUITING", "total_matching", "real count", "default 25", "max 100", "notice", "PARTIAL LIST", "RESULTS CUT"},
+	}
+	if len(want) != len(res.Tools) {
+		t.Errorf("checked %d descriptions, tools/list has %d tools", len(want), len(res.Tools))
 	}
 	const busy = `An error "server busy, retry shortly" means wait a few seconds and call again.`
 	for _, tool := range res.Tools {
@@ -976,5 +984,265 @@ func TestWebRoutesUnchangedByMCP(t *testing.T) {
 	}
 	if n := stub.count(t); n != 0 {
 		t.Errorf("web validation ran the CLI %d times", n)
+	}
+}
+
+// ------ recruiting_trials ------
+
+// The recruiting_trials notices, written out like the ones above.
+const (
+	wantNoticeRecruitingNone    = info + "NO RECORDS - no RECRUITING trial matched this condition. Try a broader or different condition term. This is not proof that no trial exists: trials not yet recruiting or enrolling by invitation are not included."
+	wantNoticeRecruitingPartial = info + "PARTIAL LIST - total_matching is the registry's count of RECRUITING trials whose condition matches; more exist than were returned. Tell the user the list is partial and how many match in total."
+	wantNoticeRecruitingAll     = info + "ALL LISTED - every RECRUITING trial whose condition matches is listed. Status RECRUITING only: trials not yet recruiting or enrolling by invitation are not included."
+)
+
+// mcpRecruitingFixture is the CLI's `recruiting --json` output in its measured
+// key order. phase_distribution and top_countries carry canaries: they are
+// computed from the returned rows only and must not reach the result.
+func mcpRecruitingFixture(total int, rows ...string) string {
+	return fmt.Sprintf(`{"filter":"RECRUITING","phase_distribution":[{"name":"PD-CANARY","count":%d}],"query":"COPD","returned":%d,"top_countries":[{"name":"TC-CANARY","count":%d}],"total_matching":%d,"trials":[%s]}`+"\n",
+		len(rows), len(rows), len(rows), total, strings.Join(rows, ","))
+}
+
+// mcpRecruitingNoneFixture is what the CLI prints with exit 3 when nothing matched.
+const mcpRecruitingNoneFixture = `{"filter":"RECRUITING","query":"zzqx","returned":0,"total_matching":0,"trials":[],"note":"no recruiting trials matched; try a broader condition term"}` + "\n"
+
+// recruitingResult is the recruiting_trials envelope.
+type recruitingResult struct {
+	Notice        string            `json:"notice"`
+	Status        string            `json:"status"`
+	TotalMatching int               `json:"total_matching"`
+	Returned      int               `json:"returned"`
+	Requested     int               `json:"requested"`
+	Truncated     bool              `json:"truncated"`
+	Results       []json.RawMessage `json:"results"`
+}
+
+func callRecruiting(t *testing.T, cs *mcp.ClientSession, args map[string]any) (recruitingResult, string) {
+	t.Helper()
+	text := callOK(t, cs, "recruiting_trials", args)
+	var res recruitingResult
+	if err := json.Unmarshal([]byte(text), &res); err != nil {
+		t.Fatalf("recruiting_trials: result is not the JSON envelope: %v (%.300q)", err, text)
+	}
+	return res, text
+}
+
+// The exact argv, defaults included.
+func TestMCPRecruitingArgv(t *testing.T) {
+	cases := []struct {
+		args map[string]any
+		want []string
+	}{
+		{map[string]any{"condition": "  COPD  "}, []string{"recruiting", "COPD", "--json", "--limit", "25"}},
+		{map[string]any{"condition": "COPD", "limit": 0}, []string{"recruiting", "COPD", "--json", "--limit", "25"}},
+		{map[string]any{"condition": "type 2 diabetes", "limit": 7}, []string{"recruiting", "type 2 diabetes", "--json", "--limit", "7"}},
+		{map[string]any{"condition": "COPD", "limit": 100}, []string{"recruiting", "COPD", "--json", "--limit", "100"}},
+	}
+	for _, c := range cases {
+		stub := useMCPStub(t, mcpRecruitingFixture(1, trialRow(1, "T")), 0, "")
+		cs := connectMCP(t, serveTest(t))
+		callOK(t, cs, "recruiting_trials", c.args)
+		if got := stub.calls(t); len(got) != 1 || !reflect.DeepEqual(got[0], c.want) {
+			t.Errorf("%v: argv %q, want one run %q", c.args, got, c.want)
+		}
+	}
+}
+
+// 25 of the registry's 455: PARTIAL, with the real total.
+func TestMCPRecruitingPartial(t *testing.T) {
+	useMCPStub(t, mcpRecruitingFixture(455, rowsN(25, "COPD")...), 0, "")
+	cs := connectMCP(t, serveTest(t))
+	res, _ := callRecruiting(t, cs, map[string]any{"condition": "COPD"})
+	if res.Status != "ok" || res.Notice != wantNoticeRecruitingPartial || res.TotalMatching != 455 || res.Returned != 25 || res.Requested != 25 || res.Truncated || len(res.Results) != 25 {
+		t.Errorf("partial envelope %+v", res)
+	}
+}
+
+// Every recruiting trial returned: ALL LISTED.
+func TestMCPRecruitingAllReturned(t *testing.T) {
+	useMCPStub(t, mcpRecruitingFixture(3, rowsN(3, "COPD")...), 0, "")
+	cs := connectMCP(t, serveTest(t))
+	res, _ := callRecruiting(t, cs, map[string]any{"condition": "COPD", "limit": 10})
+	if res.Status != "ok" || res.Notice != wantNoticeRecruitingAll || res.TotalMatching != 3 || res.Returned != 3 || res.Requested != 10 || res.Truncated || len(res.Results) != 3 {
+		t.Errorf("all envelope %+v", res)
+	}
+}
+
+// No match: the CLI prints JSON, says "no results" on stderr and exits 3. The
+// result is the fixed none envelope; neither stdout's note nor stderr is
+// passed on.
+func TestMCPRecruitingNoneExit3(t *testing.T) {
+	useMCPStub(t, mcpRecruitingNoneFixture, 3, stderrCanary+" no results")
+	logs := captureMCPLog(t)
+	cs := connectMCP(t, serveTest(t))
+	_, text := callRecruiting(t, cs, map[string]any{"condition": "zzqx", "limit": 5})
+	want := `{"notice":"` + wantNoticeRecruitingNone + `","status":"none","total_matching":0,"returned":0,"requested":5,"truncated":false,"results":[]}`
+	if text != want {
+		t.Errorf("none result\n%s\nwant\n%s", text, want)
+	}
+	for _, leak := range []string{stderrCanary, "no results", "note", "broader condition term"} {
+		if strings.Contains(text, leak) {
+			t.Errorf("none result carries %q", leak)
+		}
+	}
+	if strings.Contains(logs.String(), stderrCanary) {
+		t.Errorf("stderr reached the log: %s", logs.String())
+	}
+}
+
+// 100 rows of 2000-byte titles do not fit 80000 bytes: rows are dropped from
+// the end, truncated is set and the notice is RESULTS CUT.
+func TestMCPRecruitingCutToTheByteBudget(t *testing.T) {
+	if mcpResultBudget != 80000 {
+		t.Fatalf("mcpResultBudget = %d, want 80000", mcpResultBudget)
+	}
+	useMCPStub(t, mcpRecruitingFixture(455, rowsN(100, strings.Repeat("x", 2000))...), 0, "")
+	cs := connectMCP(t, serveTest(t))
+	res, text := callRecruiting(t, cs, map[string]any{"condition": "COPD", "limit": 100})
+	if len(text) > 80000 {
+		t.Errorf("result is %d bytes, want <= 80000", len(text))
+	}
+	if !res.Truncated || res.Notice != wantNoticeCut || res.Status != "ok" || res.TotalMatching != 455 {
+		t.Errorf("cut envelope notice=%q status=%q truncated=%v total=%d", res.Notice, res.Status, res.Truncated, res.TotalMatching)
+	}
+	if res.Returned == 0 || res.Returned >= 100 || res.Returned != len(res.Results) || res.Requested != 100 {
+		t.Errorf("returned %d of %d rows, requested %d", res.Returned, len(res.Results), res.Requested)
+	}
+	var first, last struct {
+		ID string `json:"id"`
+	}
+	json.Unmarshal(res.Results[0], &first)
+	json.Unmarshal(res.Results[len(res.Results)-1], &last)
+	if first.ID != "NCT10000000" || last.ID != fmt.Sprintf("NCT%08d", 10000000+res.Returned-1) {
+		t.Errorf("first %q last %q: rows must be dropped from the end", first.ID, last.ID)
+	}
+}
+
+// Rows: entity-decoded, phase-filled, 14 keys in order; the envelope keys in
+// order; nothing computed from the returned rows only is passed on.
+func TestMCPRecruitingMapping(t *testing.T) {
+	useMCPStub(t, mcpRecruitingFixture(455, trialRow(1, "COPD &amp; asthma"), phaselessRow), 0, "")
+	cs := connectMCP(t, serveTest(t))
+	res, text := callRecruiting(t, cs, map[string]any{"condition": "COPD"})
+	wantEnv := `{"notice":,"status":,"total_matching":,"returned":,"requested":,"truncated":,"results":}`
+	if got := mcpKeyShape(t, json.RawMessage(text)); got != wantEnv {
+		t.Errorf("envelope keys %s, want %s", got, wantEnv)
+	}
+	wantKeys := `{"id":,"title":,"status":,"phase":,"conditions":,"interventions":,"sponsor":,"enrollment":,"start_date":,"primary_completion_date":,"completion_date":,"countries":,"has_results":,"last_update":}`
+	for i, raw := range res.Results {
+		if got := mcpKeyShape(t, raw); got != wantKeys {
+			t.Errorf("row %d keys %s, want %s", i, got, wantKeys)
+		}
+	}
+	var rows []map[string]any
+	for _, raw := range res.Results {
+		var m map[string]any
+		json.Unmarshal(raw, &m)
+		rows = append(rows, m)
+	}
+	if len(rows) != 2 {
+		t.Fatalf("rows %d, want 2", len(rows))
+	}
+	if rows[0]["title"] != "COPD & asthma" || rows[1]["title"] != "Registry of Sjogren's & asthma" {
+		t.Errorf("titles %q / %q, want the entities decoded", rows[0]["title"], rows[1]["title"])
+	}
+	if rows[1]["phase"] != "" {
+		t.Errorf("phaseless row phase %#v, want \"\"", rows[1]["phase"])
+	}
+	for _, k := range []string{"conditions", "interventions", "countries"} {
+		if _, ok := rows[1][k].([]any); !ok {
+			t.Errorf("phaseless row %s = %#v, want a list", k, rows[1][k])
+		}
+	}
+	if c := rows[1]["conditions"].([]any); len(c) != 1 || c[0] != "Sjogren's Syndrome" {
+		t.Errorf("conditions %v", c)
+	}
+	for _, leak := range []string{"phase_distribution", "top_countries", "PD-CANARY", "TC-CANARY", `"filter"`, `"query"`, "&amp;", "&#39;"} {
+		if strings.Contains(text, leak) {
+			t.Errorf("result carries %q", leak)
+		}
+	}
+}
+
+// A CLI answer without total_matching or trials is unexpected data.
+func TestMCPRecruitingMissingFieldsIsUnexpected(t *testing.T) {
+	for _, stdout := range []string{
+		`{"filter":"RECRUITING","query":"COPD","returned":1,"trials":[` + trialRow(1, "T") + `]}`,
+		`{"filter":"RECRUITING","query":"COPD","returned":1,"total_matching":455}`,
+		`{"total_matching":455,"trials":null}`,
+		"not json\n",
+	} {
+		useMCPStub(t, stdout, 0, "")
+		cs := connectMCP(t, serveTest(t))
+		if text := callErr(t, cs, "recruiting_trials", map[string]any{"condition": "COPD"}); text != "unexpected data" {
+			t.Errorf("%.80q: error %q, want unexpected data", stdout, text)
+		}
+	}
+}
+
+// Invalid input is a tool error and starts no process; 200 runes run.
+func TestMCPRecruitingValidation(t *testing.T) {
+	stub := useMCPStub(t, mcpRecruitingFixture(1, trialRow(1, "T")), 0, "")
+	cs := connectMCP(t, serveTest(t))
+	cases := []struct {
+		args map[string]any
+		want string
+	}{
+		{map[string]any{"condition": ""}, "condition must be 1 to 200 characters"},
+		{map[string]any{"condition": "   "}, "condition must be 1 to 200 characters"},
+		{map[string]any{"condition": "--help"}, "must not start with '-'"},
+		{map[string]any{"condition": "  -x"}, "must not start with '-'"},
+		{map[string]any{"condition": strings.Repeat("é", 201)}, "1 to 200"},
+		{map[string]any{"condition": "COPD", "limit": -1}, "limit must be between 1 and 100"},
+		{map[string]any{"condition": "COPD", "limit": 101}, "limit must be between 1 and 100"},
+	}
+	for _, c := range cases {
+		text := callErr(t, cs, "recruiting_trials", c.args)
+		if !strings.Contains(text, c.want) {
+			t.Errorf("%.60v: error %q, want it to contain %q", c.args, text, c.want)
+		}
+	}
+	if n := stub.count(t); n != 0 {
+		t.Errorf("invalid input started %d CLI runs: %q", n, stub.calls(t))
+	}
+	q := strings.Repeat("é", 200)
+	callOK(t, cs, "recruiting_trials", map[string]any{"condition": q})
+	if c := stub.calls(t); len(c) != 1 || c[0][1] != q {
+		t.Errorf("200-rune condition: runs %q", c)
+	}
+}
+
+// Any exit code other than 0 and 3 is the generic upstream error; stderr
+// reaches neither the result nor the log.
+func TestMCPRecruitingUpstreamFailureHidesStderr(t *testing.T) {
+	for _, code := range []int{1, 2, 5} {
+		useMCPStub(t, mcpRecruitingFixture(455, trialRow(1, "T")), code, stderrCanary+" HTTP 500")
+		logs := captureMCPLog(t)
+		cs := connectMCP(t, serveTest(t))
+		text := callErr(t, cs, "recruiting_trials", map[string]any{"condition": "COPD"})
+		if text != "upstream data source failed, try again later" {
+			t.Errorf("exit %d: error %q", code, text)
+		}
+		if strings.Contains(logs.String(), stderrCanary) {
+			t.Errorf("exit %d: stderr reached the log: %s", code, logs.String())
+		}
+	}
+}
+
+// With the MCP slot taken, recruiting_trials fails as busy and runs nothing.
+func TestMCPRecruitingBusy(t *testing.T) {
+	stub := useMCPStub(t, mcpRecruitingFixture(1, trialRow(1, "T")), 0, "")
+	oldWait := mcpSlotWait
+	mcpSlotWait = 100 * time.Millisecond
+	t.Cleanup(func() { mcpSlotWait = oldWait })
+	mcpSem <- struct{}{}
+	t.Cleanup(func() { <-mcpSem })
+	cs := connectMCP(t, serveTest(t))
+	if text := callErr(t, cs, "recruiting_trials", map[string]any{"condition": "COPD"}); text != "server busy, retry shortly" {
+		t.Errorf("error %q, want \"server busy, retry shortly\"", text)
+	}
+	if n := stub.count(t); n != 0 {
+		t.Errorf("CLI runs %d with the MCP slot held, want 0", n)
 	}
 }

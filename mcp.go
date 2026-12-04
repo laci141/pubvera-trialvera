@@ -20,7 +20,7 @@ import (
 )
 
 // The /mcp endpoint lets Claude (claude.ai, the desktop app, the mobile apps)
-// call four of the registry lookups the web page offers, as MCP tools. Same
+// call five of the registry lookups the web page offers, as MCP tools. Same
 // design as pubvera-retractis' mcp.go.
 //
 // Tools (all read-only: they only read ClinicalTrials.gov through the child
@@ -32,6 +32,14 @@ import (
 //     {notice, status, returned, requested, truncated, results}. limit:
 //     default 25, max 100. relevanceGate is NOT applied: the model judges
 //     relevance from each row's conditions.
+//   - recruiting_trials {condition, limit}: `recruiting <condition> --json
+//     --limit <N>`, the registry's condition field (query.cond) with the
+//     server-side filter RECRUITING (only RECRUITING: not NOT_YET_RECRUITING
+//     or ENROLLING_BY_INVITATION). Same 14-key rows in {notice, status,
+//     total_matching, returned, requested, truncated, results}; total_matching
+//     is the registry's real count. The CLI's phase_distribution and
+//     top_countries are computed from the returned rows only, so they are not
+//     passed on. limit: default 25, max 100.
 //   - trial_risk {nct_id}: `risk <ID> --json`.
 //   - trial_timeline {nct_id}: `timeline <ID> --json`.
 //   - similar_trials {nct_id, limit}: `similar <ID> --json --limit <N>`;
@@ -49,6 +57,10 @@ import (
 //
 //   - search: 25 rows 22639 bytes, 100 rows 88314, 200 rows 176677 (about
 //     680 bytes a row), so 100 rows can exceed mcpResultBudget.
+//   - recruiting (pin ed2dc46): 25 rows 22520 bytes in 0.66 s, 100 rows
+//     91018 bytes in 0.22 s; COPD total_matching 455. No match: stdout has
+//     total_matching 0, trials [] and a note, stderr says "no results", exit
+//     code 3, which recruiting_trials turns into status none.
 //   - risk 851 bytes, timeline 451 bytes, similar 9373 bytes for 25 matches.
 //   - A query starting with '-' was read as a flag: `--help` printed the help
 //     and exited 0. NCT00000000 gave HTTP 400 "incorrect format", exit 5.
@@ -61,9 +73,9 @@ import (
 // limit tuned to a number nobody measured, so there is none.
 //
 // Byte budget: a result is at most mcpResultBudget bytes, notice included.
-// search_trials drops rows from the end until it fits and says so in the
-// notice (⚠️ RESULTS CUT) and in truncated. The CLI gives no total count, so
-// the envelope carries none.
+// search_trials and recruiting_trials drop rows from the end until it fits
+// and say so in the notice (⚠️ RESULTS CUT) and in truncated. The search CLI
+// gives no total count, so its envelope carries none; recruiting's does.
 //
 // Transport choices, all set in newMCPHandler:
 //
@@ -93,6 +105,9 @@ const (
 	mcpSearchMaxLimit      = 100
 	mcpSimilarDefaultLimit = 10
 	mcpSimilarMaxLimit     = 50
+
+	mcpRecruitingDefaultLimit = 25
+	mcpRecruitingMaxLimit     = 100
 )
 
 // mcpResultBudget caps the bytes of one tool result: the whole marshalled
@@ -122,6 +137,10 @@ const (
 	mcpNoticeTimeline = mcpInfo + "REGISTRY DATES - these are the dates the registry posts for this trial; an event with no posted date is omitted."
 	mcpNoticeSimilar  = mcpInfo + "SIMILAR TRIALS - related trials chosen by a simple registry-field score (see match_basis), not equivalent trials."
 	mcpNoticeNotFound = mcpInfo + "NOT FOUND - ClinicalTrials.gov has no record for this NCT number. This does not mean the trial does not exist elsewhere."
+
+	mcpNoticeRecruitingNone    = mcpInfo + "NO RECORDS - no RECRUITING trial matched this condition. Try a broader or different condition term. This is not proof that no trial exists: trials not yet recruiting or enrolling by invitation are not included."
+	mcpNoticeRecruitingPartial = mcpInfo + "PARTIAL LIST - total_matching is the registry's count of RECRUITING trials whose condition matches; more exist than were returned. Tell the user the list is partial and how many match in total."
+	mcpNoticeRecruitingAll     = mcpInfo + "ALL LISTED - every RECRUITING trial whose condition matches is listed. Status RECRUITING only: trials not yet recruiting or enrolling by invitation are not included."
 )
 
 // mcpInstructions is sent to the client at initialize.
@@ -139,6 +158,14 @@ const (
 		"This is the registry's full-text search (its query.term): the match is broad, there is no condition filter, and the registry gives no total count. " +
 		"Returns up to 100 flat rows in the registry's order (id, title, status, phase, conditions, interventions, sponsor, enrollment, start_date, primary_completion_date, completion_date, countries, has_results, last_update) with notice, status, returned, requested and truncated. " +
 		"limit: default 25, max 100 a call. Check each trial's conditions before relying on it. " +
+		"For recruiting trials of a condition use recruiting_trials. " +
+		"Read the \"notice\" field first: if it says PARTIAL LIST or RESULTS CUT, the user must be told the list is partial. " +
+		mcpBusyRule
+	mcpRecruitingDescription = "Trials that are recruiting now for a condition or disease. " +
+		"Searches the registry's condition field (its query.cond), not free text, and keeps only trials whose overall status is RECRUITING (not NOT_YET_RECRUITING or ENROLLING_BY_INVITATION). " +
+		"total_matching is the registry's real count of such trials; returned is how many rows this call carries. " +
+		"Returns flat rows in the registry's order, with the same keys as search_trials, plus notice, status, total_matching, returned, requested and truncated. " +
+		"limit: default 25, max 100 a call. " +
 		"Read the \"notice\" field first: if it says PARTIAL LIST or RESULTS CUT, the user must be told the list is partial. " +
 		mcpBusyRule
 	mcpRiskDescription = "Heuristic risk score for one trial, by NCT number. " +
@@ -152,6 +179,7 @@ const (
 	mcpSimilarDescription = "Trials similar to one trial, by NCT number. " +
 		"Candidates are trials on the seed's primary condition, scored +2 per shared phase, +1 per additional shared condition and +1 per shared intervention word; registry fields only, no ML. " +
 		"Returns notice, status (ok or not_found) and data (seed_id, seed_title, match_basis, total_found, matches). " +
+		"total_found is the number of matches returned after the limit, not a total. " +
 		"limit: default 10, max 50. " +
 		mcpBusyRule
 )
@@ -162,6 +190,11 @@ const (
 type mcpSearchInput struct {
 	Query string `json:"query" jsonschema:"free text to search ClinicalTrials.gov for, for example asthma biologics; 1 to 200 characters, not starting with '-'"`
 	Limit int    `json:"limit,omitempty" jsonschema:"rows to return, 1 to 100, default 25"`
+}
+
+type mcpRecruitingInput struct {
+	Condition string `json:"condition" jsonschema:"a condition or disease, for example COPD; matched against the registry's condition field; 1 to 200 characters, not starting with '-'"`
+	Limit     int    `json:"limit,omitempty" jsonschema:"rows to return, 1 to 100, default 25"`
 }
 
 type mcpIDInput struct {
@@ -192,7 +225,7 @@ func readOnlyTool(name, title, description string) *mcp.Tool {
 	}
 }
 
-// newMCPServer builds the MCP server with its four tools. One server serves
+// newMCPServer builds the MCP server with its five tools. One server serves
 // every request: the handler is stateless and the tools keep no state.
 func newMCPServer() *mcp.Server {
 	s := mcp.NewServer(&mcp.Implementation{
@@ -205,6 +238,7 @@ func newMCPServer() *mcp.Server {
 	mcp.AddTool(s, readOnlyTool("trial_risk", "Heuristic trial risk score", mcpRiskDescription), mcpRisk)
 	mcp.AddTool(s, readOnlyTool("trial_timeline", "Registry timeline of a trial", mcpTimelineDescription), mcpTimeline)
 	mcp.AddTool(s, readOnlyTool("similar_trials", "Trials similar to a trial", mcpSimilarDescription), mcpSimilar)
+	mcp.AddTool(s, readOnlyTool("recruiting_trials", "Recruiting trials for a condition", mcpRecruitingDescription), mcpRecruiting)
 	return s
 }
 
@@ -499,17 +533,7 @@ func mcpSearchText(out []byte, requested int) (string, error) {
 		return "", errMCPUnexpected
 	}
 	rows := *doc.Results
-	for i := range rows {
-		if rows[i].Conditions == nil {
-			rows[i].Conditions = []string{}
-		}
-		if rows[i].Interventions == nil {
-			rows[i].Interventions = []string{}
-		}
-		if rows[i].Countries == nil {
-			rows[i].Countries = []string{}
-		}
-	}
+	mcpFillRowLists(rows)
 	env := mcpSearchEnvelope{Requested: requested}
 	for k := len(rows); k >= 0; k-- {
 		env.Results = rows[:k]
@@ -539,5 +563,115 @@ func mcpSearchNotice(env mcpSearchEnvelope) (status, notice string) {
 		return "ok", mcpNoticePartial
 	default:
 		return "ok", mcpNoticeOK
+	}
+}
+
+// mcpFillRowLists turns nil list fields into [], so a row never has null.
+func mcpFillRowLists(rows []mcpTrialRow) {
+	for i := range rows {
+		if rows[i].Conditions == nil {
+			rows[i].Conditions = []string{}
+		}
+		if rows[i].Interventions == nil {
+			rows[i].Interventions = []string{}
+		}
+		if rows[i].Countries == nil {
+			rows[i].Countries = []string{}
+		}
+	}
+}
+
+// ------ recruiting_trials ------
+
+// mcpRecruitingEnvelope is what recruiting_trials returns, in this key order.
+// TotalMatching is the registry's count of RECRUITING trials for the
+// condition, not a count of the rows returned.
+type mcpRecruitingEnvelope struct {
+	Notice        string        `json:"notice"`
+	Status        string        `json:"status"`
+	TotalMatching int           `json:"total_matching"`
+	Returned      int           `json:"returned"`
+	Requested     int           `json:"requested"`
+	Truncated     bool          `json:"truncated"`
+	Results       []mcpTrialRow `json:"results"`
+}
+
+func mcpRecruiting(ctx context.Context, _ *mcp.CallToolRequest, in mcpRecruitingInput) (*mcp.CallToolResult, any, error) {
+	cond, err := mcpTextArg("condition", in.Condition)
+	if err != nil {
+		return nil, nil, err
+	}
+	limit, err := mcpLimitArg(in.Limit, mcpRecruitingDefaultLimit, mcpRecruitingMaxLimit)
+	if err != nil {
+		return nil, nil, err
+	}
+	out, err := mcpRunCLI(ctx, "recruiting", cond, "--json", "--limit", strconv.Itoa(limit))
+	var text string
+	switch {
+	case errors.Is(err, errMCPNotFound):
+		// Exit 3: no RECRUITING trial matched the condition. Neither the
+		// CLI's stdout note nor its stderr is passed on.
+		text, err = mcpRecruitingFit(0, []mcpTrialRow{}, limit)
+	case err != nil:
+		return nil, nil, err
+	default:
+		text, err = mcpRecruitingText(out, limit)
+	}
+	if err != nil {
+		log.Printf("mcp: %v tool=recruiting_trials bytes=%d", err, len(out))
+		return nil, nil, err
+	}
+	return mcpText(text), nil, nil
+}
+
+// mcpRecruitingText turns the CLI's recruiting JSON into the compact envelope
+// text. Only total_matching and trials are read: phase_distribution and
+// top_countries describe the returned rows only, and are dropped.
+func mcpRecruitingText(out []byte, requested int) (string, error) {
+	norm := normalizeTrialPhase(decodeEntities(out))
+	var doc struct {
+		TotalMatching *int           `json:"total_matching"`
+		Trials        *[]mcpTrialRow `json:"trials"`
+	}
+	if err := json.Unmarshal(norm, &doc); err != nil || doc.TotalMatching == nil || doc.Trials == nil {
+		return "", errMCPUnexpected
+	}
+	rows := *doc.Trials
+	mcpFillRowLists(rows)
+	return mcpRecruitingFit(*doc.TotalMatching, rows, requested)
+}
+
+// mcpRecruitingFit builds the envelope and drops rows from the end until the
+// marshalled text fits mcpResultBudget.
+func mcpRecruitingFit(total int, rows []mcpTrialRow, requested int) (string, error) {
+	env := mcpRecruitingEnvelope{TotalMatching: total, Requested: requested}
+	for k := len(rows); k >= 0; k-- {
+		env.Results = rows[:k]
+		env.Returned = k
+		env.Truncated = k < len(rows)
+		env.Status, env.Notice = mcpRecruitingNotice(env)
+		b, err := mcpMarshal(env)
+		if err != nil {
+			return "", errMCPUnexpected
+		}
+		if len(b) <= mcpResultBudget {
+			return string(b), nil
+		}
+	}
+	return "", errMCPTooLarge
+}
+
+// mcpRecruitingNotice returns the status and the notice for an envelope whose
+// counts are set. A cut wins over everything else.
+func mcpRecruitingNotice(env mcpRecruitingEnvelope) (status, notice string) {
+	switch {
+	case env.Truncated:
+		return "ok", mcpNoticeCut
+	case env.Returned == 0 && env.TotalMatching == 0:
+		return "none", mcpNoticeRecruitingNone
+	case env.Returned < env.TotalMatching:
+		return "ok", mcpNoticeRecruitingPartial
+	default:
+		return "ok", mcpNoticeRecruitingAll
 	}
 }
