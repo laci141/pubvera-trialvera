@@ -243,6 +243,7 @@ func newMux() *http.ServeMux {
 	// wins over the "/" catch-all.
 	mux.HandleFunc("/version", handleVersion)
 	mux.HandleFunc("/csp-report", handleCSPReport)
+	mux.Handle("/mcp", newMCPHandler())
 	return mux
 }
 

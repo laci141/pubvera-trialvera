@@ -31,7 +31,10 @@ RUN CGO_ENABLED=0 go install -trimpath \
 FROM golang:1.27.4-alpine AS web-builder
 ARG APP_VERSION=dev
 WORKDIR /build
-COPY go.mod ./
+# go.mod and go.sum first, so the module download is its own cached layer
+# that only a dependency change invalidates.
+COPY go.mod go.sum ./
+RUN go mod download
 COPY *.go ./
 # APP_VERSION is the CalVer version from the release workflow, "dev" for any
 # other build. -X names the variable main.appVersion: for package main the
