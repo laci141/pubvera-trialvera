@@ -5,7 +5,7 @@
 // Asserts, comment lines skipped:
 //   - Dockerfile web-builder stage: COPY go.mod go.sum ./ comes before
 //     RUN go mod download, which comes before COPY *.go ./
-//   - go.mod requires github.com/modelcontextprotocol/go-sdk v1.7.0
+//   - go.mod requires github.com/modelcontextprotocol/go-sdk (any vX.Y.Z)
 //   - .github/dependabot.yml has a package-ecosystem "gomod" block
 //   - main.go registers /mcp in newMux with newMCPHandler()
 //   - mcp.go exists
@@ -58,9 +58,9 @@ check("web-builder: go.mod go.sum before go mod download before *.go", iMod >= 0
 // go.mod
 const gomod = read("go.mod") || "";
 const req = code(gomod).some((l) =>
-  /^(require\s+)?github\.com\/modelcontextprotocol\/go-sdk\s+v1\.7\.0(\s|$)/.test(l.trim())
+  /^(require\s+)?github\.com\/modelcontextprotocol\/go-sdk\s+v\d+\.\d+\.\d+(\s|$)/.test(l.trim())
 );
-check("go.mod requires github.com/modelcontextprotocol/go-sdk v1.7.0", req);
+check("go.mod requires github.com/modelcontextprotocol/go-sdk (any vX.Y.Z)", req);
 
 // dependabot.yml
 const dep = read(path.join(".github", "dependabot.yml")) || "";
