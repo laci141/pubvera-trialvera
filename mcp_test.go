@@ -1091,6 +1091,32 @@ func TestMCPRecruitingNoneExit3(t *testing.T) {
 	}
 }
 
+// Exit 0 with total_matching 0 and no trials: the same fixed none envelope as
+// exit 3.
+func TestMCPRecruitingExit0EmptyIsNone(t *testing.T) {
+	useMCPStub(t, mcpRecruitingFixture(0), 0, "")
+	cs := connectMCP(t, serveTest(t))
+	_, text := callRecruiting(t, cs, map[string]any{"condition": "zzqx", "limit": 5})
+	want := `{"notice":"` + wantNoticeRecruitingNone + `","status":"none","total_matching":0,"returned":0,"requested":5,"truncated":false,"results":[]}`
+	if text != want {
+		t.Errorf("exit 0 empty result\n%s\nwant\n%s", text, want)
+	}
+}
+
+// Exit 0 with total_matching 7 but no trials: PARTIAL with the real total,
+// and results is [] (not null).
+func TestMCPRecruitingExit0EmptyListWithTotalIsPartial(t *testing.T) {
+	useMCPStub(t, mcpRecruitingFixture(7), 0, "")
+	cs := connectMCP(t, serveTest(t))
+	res, text := callRecruiting(t, cs, map[string]any{"condition": "COPD"})
+	if res.Status != "ok" || res.Notice != wantNoticeRecruitingPartial || res.TotalMatching != 7 || res.Returned != 0 || res.Requested != 25 || res.Truncated || len(res.Results) != 0 {
+		t.Errorf("exit 0 empty list with total envelope %+v", res)
+	}
+	if !strings.Contains(text, `"results":[]`) {
+		t.Errorf("results is not []: %s", text)
+	}
+}
+
 // 100 rows of 2000-byte titles do not fit 80000 bytes: rows are dropped from
 // the end, truncated is set and the notice is RESULTS CUT.
 func TestMCPRecruitingCutToTheByteBudget(t *testing.T) {
