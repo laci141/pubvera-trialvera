@@ -496,7 +496,7 @@ func TestMCPToolDescriptions(t *testing.T) {
 		}
 	}
 	instr := cs.InitializeResult().Instructions
-	for _, w := range []string{"notice field first", "not medical advice", "not evidence"} {
+	for _, w := range []string{"notice field first", "not medical advice", "not evidence", "recruiting trials"} {
 		if !strings.Contains(instr, w) {
 			t.Errorf("instructions lack %q: %q", w, instr)
 		}
