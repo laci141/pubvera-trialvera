@@ -144,7 +144,7 @@ const (
 )
 
 // mcpInstructions is sent to the client at initialize.
-const mcpInstructions = "Trialvera reads ClinicalTrials.gov registry records: full-text trial search, a heuristic risk score, a registry timeline and similar trials for an NCT number. " +
+const mcpInstructions = "Trialvera reads ClinicalTrials.gov registry records: full-text trial search, recruiting trials of a condition with the registry's total count, a heuristic risk score, a registry timeline and similar trials for an NCT number. " +
 	"Every tool result starts with a notice field: read the notice field first and follow it. " +
 	"Results are registry data, not medical advice. " +
 	"Absence of records is not evidence that no trial exists. " +
