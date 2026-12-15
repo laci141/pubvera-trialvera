@@ -232,6 +232,12 @@
   button.chip.ex:hover{border-color:rgba(0,212,255,.5);color:#fff;background:rgba(0,212,255,.08)}
   /* inline empty-field validation message */
   .ferr{color:#ff8080;font-size:.8rem;margin-top:.3rem}
+  /* Live "N / 500" counter under every free-text box (hero search and the
+     modal fields). Same grey as .model-hint (passes muted_text_test); amber
+     from 450, red over 500. Doubled class: wins over .search-box input rules. */
+  .text-counter.text-counter{font-size:.78rem;color:#a6a6a6;text-align:right;margin-top:.25rem}
+  .text-counter.is-warn{color:#fbbf24}
+  .text-counter.is-over{color:#ff8080}
   /* fixed-column chip grid: exactly 2 tidy rows of equal-width pills */
   .trygrid{display:grid;gap:.4rem;flex:1 1 100%;width:100%;grid-template-columns:repeat(var(--cols,1),1fr)}
   .trygrid .chip.ex{width:100%;text-align:center}
@@ -476,7 +482,8 @@
   <p>Search, filter and analyse clinical trials — registry data from ClinicalTrials.gov, enriched with PubMed, OpenAlex &amp; FDA FAERS safety signals. Keyless and open, 30+ commands in six groups.</p>
   <div class="search-box">
     <label for="heroQuery" class="sr-only">Disease, drug, or NCT ID</label>
-    <input id="heroQuery" type="text" enterkeyhint="search" placeholder="Disease, drug, or NCT ID — e.g. 'diabetes' or 'NCT07437157'">
+    <input id="heroQuery" type="text" maxlength="500" enterkeyhint="search" placeholder="Disease, drug, or NCT ID — e.g. 'diabetes' or 'NCT07437157'">
+    <div class="text-counter" data-for="heroQuery" aria-live="polite"></div>
     <div class="keyrow">
       <label for="llmKey" class="sr-only">LLM API key (optional)</label>
       <input id="llmKey" type="password" placeholder="LLM API key (optional, BYOK)" autocomplete="off">
@@ -893,6 +900,28 @@ function applyBadgeColors(scope){
   });
 }
 
+// Live "N / 500" counter under every free-text box. The server rejects any
+// text field over TEXT_MAX characters (main.go maxTextRunes); [...v] counts
+// characters like the server does, not UTF-16 units. The box is built again on
+// every command switch, so one delegated listener serves them all and
+// renderFields refreshes the counters once it has filled the values in (a
+// value set from code fires no input event).
+const TEXT_MAX=500, TEXT_WARN=450;
+function updateTextCounters(){
+  document.querySelectorAll(".text-counter").forEach(c=>{
+    const el=document.getElementById(c.dataset.for);
+    if(!el)return;
+    const n=[...el.value].length;
+    c.textContent=n+" / "+TEXT_MAX;
+    c.classList.toggle("is-warn",n>=TEXT_WARN);
+    c.classList.toggle("is-over",n>TEXT_MAX);
+  });
+}
+document.body.addEventListener("input",e=>{
+  if(e.target&&e.target.id&&(e.target.id==="heroQuery"||e.target.id.indexOf("f_")===0))updateTextCounters();
+});
+updateTextCounters();
+
 function renderFields(g,cmd){
   const d=GROUPS[g].cmds[cmd], box=$("#fields");
   const hero=$("#heroQuery").value.trim();
@@ -911,7 +940,8 @@ function renderFields(g,cmd){
     // example — so the first "Run" always sends something valid.
     const pre = (hero && ["query","nctid","condition","term","drug","area"].includes(f.k)) ? hero : f.ph;
     const ex=EXAMPLES[cmd+"."+f.k];
-    return `<label for="f_${f.k}">${f.label}</label><input type="text" id="f_${f.k}" placeholder="${esc(f.ph)}" value="${esc(pre)}">
+    return `<label for="f_${f.k}">${f.label}</label><input type="text" id="f_${f.k}" maxlength="500" placeholder="${esc(f.ph)}" value="${esc(pre)}">
+      <div class="text-counter" data-for="f_${f.k}" aria-live="polite"></div>
       <div class="ferr" id="e_${f.k}"></div>${ex?tryRow("f_"+f.k,ex,EX_COLS[cmd+"."+f.k]):""}`;
   }).join("");
   // compare gets pair chips that fill BOTH drug fields at once
@@ -919,6 +949,7 @@ function renderFields(g,cmd){
     `<button type="button" class="chip ex" data-action="fillPair" data-a="${esc(p[0])}" data-b="${esc(p[1])}">${p[0]} vs ${p[1]}</button>`).join("")}</div>`;
   if(!d.fields.length) box.innerHTML=`<p class="u-empty">No inputs required.</p>`;
   applyTryCols(box);
+  updateTextCounters();
 }
 
 // Inline message for a required field left empty — no request is fired.

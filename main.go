@@ -421,6 +421,10 @@ func handleGroup(w http.ResponseWriter, r *http.Request, group string) {
 		writeError(w, http.StatusBadRequest, "invalid JSON body: "+err.Error())
 		return
 	}
+	if err := checkTextLengths(req); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
 	cmd := strings.TrimSpace(req.Command)
 	spec, ok := cmds[cmd]
 	if !ok {
