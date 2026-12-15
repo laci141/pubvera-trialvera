@@ -127,8 +127,8 @@ check("V3 768px block: result tables become cards (one-line comment, rules right
 
 // V4
 const heroAttrs = heroTag.match(/\s[a-z-]+=/g) || [];
-check("V4 #heroQuery has enterkeyhint=\"search\" and nothing else changed (" + heroAttrs.length + " attributes)",
-  /\senterkeyhint="search"/.test(heroTag) && heroAttrs.length === 4 &&
+check("V4 #heroQuery has enterkeyhint=\"search\", maxlength=\"500\" and nothing else changed (" + heroAttrs.length + " attributes)",
+  /\senterkeyhint="search"/.test(heroTag) && /\smaxlength="500"/.test(heroTag) && heroAttrs.length === 5 &&
   /\stype="text"/.test(heroTag) && /\splaceholder="Disease, drug, or NCT ID /.test(heroTag));
 
 // V5
