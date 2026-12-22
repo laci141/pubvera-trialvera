@@ -10,6 +10,10 @@ All notable changes to Trialvera are listed here. The format follows
 - The daily limit message says when the limit resets and that all Pubvera apps share it.
 - Other refused requests show the server's message under "Not available".
 
+### Fixed
+
+- The image build no longer reuses a cached package layer, so security fixes such as busybox 1.37.0-r35 are installed.
+
 ### Removed
 
 - Texts about plans and upgrades: Pubvera is free.
