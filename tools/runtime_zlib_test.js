@@ -52,7 +52,7 @@ if (!info) {
   process.exit(1);
 }
 
-check("(a) final stage is alpine:3.24 (found: " + info.fromLine + ")", /^FROM alpine:3\.24\s*$/.test(info.fromLine));
+check("(a) final stage is alpine:3.24 (found: " + info.fromLine + ")", /^FROM alpine:3\.24( AS runtime)?\s*$/.test(info.fromLine));
 check("(b) final stage has a RUN that upgrades zlib by name", info.runIdx >= 0);
 check("(c) zlib upgrade RUN is before USER (RUN at " + info.runIdx + ", USER at " + info.userIdx + ")", info.runIdx >= 0 && info.userIdx > info.runIdx);
 
