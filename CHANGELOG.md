@@ -3,6 +3,12 @@
 All notable changes to Trialvera are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## 2026-12-23
+
+### Changed
+
+- Claude Sonnet 5.6 and Gemini Helium are the default models of their providers. Opus 5.6 replaces Opus 5.5 in the list.
+
 ## 2026-12-22
 
 ### Changed

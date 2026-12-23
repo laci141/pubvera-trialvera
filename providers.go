@@ -104,15 +104,18 @@ type providerSpec struct {
 // defaults are gpt-6.2-sol, claude-sonnet-5-5 and gemini-4-hydrogen, each
 // listed first; claude-haiku-4-5 stays listed for BYOK users. Re-measured
 // 2026-11-24 (10 minimal requests, reasoning_effort "low"): gemini-4-hydrogen
-// answered 10/10 with no 503, so it is offered second; it is a suggestion
-// only and never the default.
+// answered 10/10 with no 503.
+//
+// 2026-12-23 (Laci's decision): claude-sonnet-5-6 and gemini-helium are the
+// defaults, claude-opus-5-6 replaces 5.5. The IDs come from the providers'
+// documentation and are not measured here yet, so both read verifiedDocs.
 var providers = map[string]providerSpec{
-	"anthropic": {BaseURL: "https://api.anthropic.com/v1", DefaultModel: "claude-sonnet-5-5",
-		Models: []string{"claude-sonnet-5-5", "claude-haiku-5-5", "claude-opus-5-5", "claude-haiku-4-5"}, Style: styleAnthropic, Verified: verifiedLive},
+	"anthropic": {BaseURL: "https://api.anthropic.com/v1", DefaultModel: "claude-sonnet-5-6",
+		Models: []string{"claude-sonnet-5-6", "claude-haiku-5-5", "claude-opus-5-6", "claude-haiku-4-5"}, Style: styleAnthropic, Verified: verifiedDocs},
 	"openai": {BaseURL: "https://api.openai.com/v1", DefaultModel: "gpt-6.2-sol",
 		Models: []string{"gpt-6.2-sol", "gpt-6-luna", "gpt-6.2-astra", "gpt-6.1-terra"}, Style: styleOpenAI, Verified: verifiedLive},
-	"gemini": {BaseURL: "https://generativelanguage.googleapis.com/v1beta/openai", DefaultModel: "gemini-4-hydrogen",
-		Models: []string{"gemini-4-hydrogen", "gemini-3.5-flash-lite", "gemini-3.8-flash", "gemini-3.6-flash"}, Style: styleOpenAI, Verified: verifiedLive},
+	"gemini": {BaseURL: "https://generativelanguage.googleapis.com/v1beta/openai", DefaultModel: "gemini-helium",
+		Models: []string{"gemini-helium", "gemini-3.5-flash-lite", "gemini-3.8-flash", "gemini-3.6-flash"}, Style: styleOpenAI, Verified: verifiedDocs},
 	"groq": {BaseURL: "https://api.groq.com/openai/v1", DefaultModel: "llama-3.3-70b-versatile",
 		Models: []string{"llama-3.3-70b-versatile"}, Style: styleOpenAI, Verified: verifiedNotRechecked},
 	"mistral": {BaseURL: "https://api.mistral.ai/v1", DefaultModel: "mistral-small-latest",
@@ -829,7 +832,8 @@ const anthropicMaxTokens = 8192
 
 // anthropicThinkingOffModel is the only model sent thinking disabled: Haiku 5.5
 // spent the whole max_tokens on thinking blocks (stop_reason max_tokens). Other
-// models are left unchanged; type "enabled" is rejected with HTTP 400.
+// models are left unchanged; type "enabled" is rejected with HTTP 400. Never
+// send it to a 5.6 model: thinking cannot be disabled there (HTTP 400).
 const anthropicThinkingOffModel = "claude-haiku-5-5"
 
 // anthropicThinking switches extended thinking.

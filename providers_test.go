@@ -754,9 +754,9 @@ func TestLLMSynthesizeRetry(t *testing.T) {
 
 // ---- Haiku 5.5 default, thinking disabled, robust Anthropic parse ----------
 
-func TestAnthropicDefaultModelIsSonnet55(t *testing.T) {
-	if got := providers["anthropic"].DefaultModel; got != "claude-sonnet-5-5" {
-		t.Errorf("anthropic default = %q, want claude-sonnet-5-5", got)
+func TestAnthropicDefaultModelIsSonnet56(t *testing.T) {
+	if got := providers["anthropic"].DefaultModel; got != "claude-sonnet-5-6" {
+		t.Errorf("anthropic default = %q, want claude-sonnet-5-6", got)
 	}
 	found := false
 	for _, m := range providers["anthropic"].Models {
@@ -776,12 +776,14 @@ func TestAnthropicDefaultModelIsSonnet55(t *testing.T) {
 // list is ordered by that count; gpt-6-luna, gpt-6.2-sol, gpt-6.1-terra and
 // gpt-6.2-astra each answered 3 of 3, and gpt-6.1-luna / gpt-6.2-luna do not
 // exist (HTTP 404). Re-measured 2026-11-24: gemini-4-hydrogen answered 10 of
-// 10 (reasoning_effort "low"), so it sits second. Re-measure before reordering.
+// 10 (reasoning_effort "low"), so it led the list.
+// 2026-12-23: gemini-helium replaces it at the same price, not measured here
+// yet. Re-measure before reordering.
 func TestGeminiAndOpenAIModelListsAreTheMeasuredOnes(t *testing.T) {
 	want := map[string][]string{
-		"gemini":    {"gemini-4-hydrogen", "gemini-3.5-flash-lite", "gemini-3.8-flash", "gemini-3.6-flash"},
+		"gemini":    {"gemini-helium", "gemini-3.5-flash-lite", "gemini-3.8-flash", "gemini-3.6-flash"},
 		"openai":    {"gpt-6.2-sol", "gpt-6-luna", "gpt-6.2-astra", "gpt-6.1-terra"},
-		"anthropic": {"claude-sonnet-5-5", "claude-haiku-5-5", "claude-opus-5-5", "claude-haiku-4-5"},
+		"anthropic": {"claude-sonnet-5-6", "claude-haiku-5-5", "claude-opus-5-6", "claude-haiku-4-5"},
 	}
 	for name, w := range want {
 		got := providers[name].Models
@@ -815,9 +817,11 @@ func TestAnthropicRequestThinkingPerModel(t *testing.T) {
 		model        string
 		wantThinking bool
 	}{
-		{"", false}, // blank -> default claude-sonnet-5-5 (thinking left on)
+		{"", false}, // blank -> default claude-sonnet-5-6 (thinking left on)
 		{"claude-haiku-5-5", true},
 		{"claude-sonnet-5-5", false},
+		{"claude-sonnet-5-6", false}, // 5.6 answers HTTP 400 to thinking disabled
+		{"claude-opus-5-6", false},
 		{"claude-haiku-4-5", false},
 	}
 	for _, tc := range tests {
