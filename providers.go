@@ -106,16 +106,18 @@ type providerSpec struct {
 // 2026-11-24 (10 minimal requests, reasoning_effort "low"): gemini-4-hydrogen
 // answered 10/10 with no 503.
 //
-// 2026-12-23 (Laci's decision): claude-sonnet-5-6 and gemini-helium are the
-// defaults, claude-opus-5-6 replaces 5.5. The IDs come from the providers'
-// documentation and are not measured here yet, so both read verifiedDocs.
+// 2026-12-25 (Laci's decision): claude-sonnet-5-6 is the anthropic default and
+// claude-opus-5-6 replaces 5.5 (minimal requests: 3/3 and 1/1 answered).
+// gemini-4-hydrogen stays the gemini default and gemini-helium is offered:
+// interleaved, hydrogen answered 2/5, 3.8-flash 0/5 and helium 0/5 (1/5 earlier
+// that morning); the misses were HTTP 503 or no response.
 var providers = map[string]providerSpec{
 	"anthropic": {BaseURL: "https://api.anthropic.com/v1", DefaultModel: "claude-sonnet-5-6",
-		Models: []string{"claude-sonnet-5-6", "claude-haiku-5-5", "claude-opus-5-6", "claude-haiku-4-5"}, Style: styleAnthropic, Verified: verifiedDocs},
+		Models: []string{"claude-sonnet-5-6", "claude-haiku-5-5", "claude-opus-5-6", "claude-haiku-4-5"}, Style: styleAnthropic, Verified: verifiedLive},
 	"openai": {BaseURL: "https://api.openai.com/v1", DefaultModel: "gpt-6.2-sol",
 		Models: []string{"gpt-6.2-sol", "gpt-6-luna", "gpt-6.2-astra", "gpt-6.1-terra"}, Style: styleOpenAI, Verified: verifiedLive},
-	"gemini": {BaseURL: "https://generativelanguage.googleapis.com/v1beta/openai", DefaultModel: "gemini-helium",
-		Models: []string{"gemini-helium", "gemini-3.5-flash-lite", "gemini-3.8-flash", "gemini-3.6-flash"}, Style: styleOpenAI, Verified: verifiedDocs},
+	"gemini": {BaseURL: "https://generativelanguage.googleapis.com/v1beta/openai", DefaultModel: "gemini-4-hydrogen",
+		Models: []string{"gemini-4-hydrogen", "gemini-3.5-flash-lite", "gemini-helium", "gemini-3.8-flash", "gemini-3.6-flash"}, Style: styleOpenAI, Verified: verifiedLive},
 	"groq": {BaseURL: "https://api.groq.com/openai/v1", DefaultModel: "llama-3.3-70b-versatile",
 		Models: []string{"llama-3.3-70b-versatile"}, Style: styleOpenAI, Verified: verifiedNotRechecked},
 	"mistral": {BaseURL: "https://api.mistral.ai/v1", DefaultModel: "mistral-small-latest",

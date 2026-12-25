@@ -372,13 +372,13 @@ func TestRootFallbackSurvivesTheConfigCase(t *testing.T) {
 }
 
 // pinnedDefaults is the reviewed default model per provider (2026-10-01;
-// gemini re-measured 2026-11-23; anthropic and gemini moved 2026-12-23; see the verification status in the registry). The parity check below cannot see
+// gemini re-measured 2026-11-23; anthropic moved 2026-12-25; see the verification status in the registry). The parity check below cannot see
 // a registry edit on its own — the page reads whatever the registry says — so
 // this table is what makes a default change a deliberate, reviewed edit.
 var pinnedDefaults = map[string]string{
 	"anthropic":  "claude-sonnet-5-6",
 	"openai":     "gpt-6.2-sol",
-	"gemini":     "gemini-helium",
+	"gemini":     "gemini-4-hydrogen",
 	"groq":       "llama-3.3-70b-versatile",
 	"mistral":    "mistral-small-latest",
 	"deepseek":   "deepseek-flash",
