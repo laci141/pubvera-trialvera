@@ -1,6 +1,6 @@
 // BYOK key storage test (B1-B12): the LLM key lives in sessionStorage by
 // default, moves to localStorage only behind the "Remember key on this device"
-// box, and "Forget key" clears it from both storages.
+// box, and "Clear key" clears it from both storages.
 //
 // Run: node tools/byok_storage_test.js
 //
@@ -100,6 +100,7 @@ check("B4 migration: an existing localStorage ct_key loads, remember=true, ct_re
     /byokLoad\(/.test(loadIIFE) && /\$\("#llmRemember"\)\.checked=/.test(loadIIFE);
 }));
 
+const clearSrc = ((/function clearKey\(\)\{[\s\S]*?\n\}/.exec(html) || [""])[0]);
 const forgetWire = (/\$\("#llmForget"\)\.addEventListener\("click",[\s\S]*?\}\);/.exec(html) || [""])[0];
 check("B5 Forget removes ct_key from both storages and ct_remember, keeps ct_provider/ct_model; the click clears the input", attempt(() => {
   const ls = fake({ ct_key: KEY, ct_remember: "1", ct_provider: "zai", ct_model: "glm-x" }), ss = fake({ ct_key: KEY });
@@ -108,7 +109,8 @@ check("B5 Forget removes ct_key from both storages and ct_remember, keeps ct_pro
   return !ls.m.has("ct_key") && !ls.m.has("ct_remember") && !ss.m.has("ct_key") &&
     ls.m.get("ct_provider") === "zai" && ls.m.get("ct_model") === "glm-x" &&
     after.key === "" && after.remember === false &&
-    /\$\("#llmKey"\)\.value=""/.test(forgetWire) && /byokForget\(/.test(forgetWire);
+    /clearKey\(\)/.test(forgetWire) && /\$\("#llmKey"\)\.value=""/.test(clearSrc) &&
+    /\$\("#llmRemember"\)\.checked=false/.test(clearSrc) && /byokForget\(byokLS,byokSS\)/.test(clearSrc);
 }));
 
 check("B6 a storage that throws (or is missing) does not throw out of byokStore/byokLoad/byokForget", attempt(() => {
@@ -127,14 +129,14 @@ check("B6 a storage that throws (or is missing) does not throw out of byokStore/
 
 const remTag = (/<input\b[^>]*\bid="llmRemember"[^>]*>/.exec(html) || [""])[0];
 const forgetTag = (/<button\b[^>]*\bid="llmForget"[^>]*>([^<]*)<\/button>/.exec(html) || ["", ""]);
-check("B7 #llmRemember is a checkbox with a <label for> \"Remember key on this device\"; #llmForget is a type=button \"Forget key\"",
+check("B7 #llmRemember is a checkbox with a <label for> \"Remember key on this device\"; #llmForget is a type=button \"Clear key\"",
   /\btype="checkbox"/.test(remTag) &&
   /<label\b[^>]*\bfor="llmRemember"[^>]*>Remember key on this device<\/label>/.test(html) &&
-  /\btype="button"/.test(forgetTag[0]) && forgetTag[1] === "Forget key");
+  /\btype="button"/.test(forgetTag[0]) && forgetTag[1] === "Clear key");
 
 const hint = ((/<div class="keyhint">([\s\S]*?)<\/div>/.exec(html) || ["", ""])[1]).replace(/\s+/g, " ");
-check("B8 .keyhint: tab-only default, Remember, Forget key, query and results go to the chosen provider, not logged, not medical advice",
-  /only for this tab/.test(hint) && /tab closes/.test(hint) && /\bRemember\b/.test(hint) && /Forget key/.test(hint) &&
+check("B8 .keyhint: tab-only default, Remember, Clear key, query and results go to the chosen provider, not logged, not medical advice",
+  /only for this tab/.test(hint) && /tab closes/.test(hint) && /\bRemember\b/.test(hint) && /Clear key/.test(hint) &&
   /query/.test(hint) && /result/.test(hint) && /provider you choose/.test(hint) &&
   /never logged/i.test(hint) && /not medical advice/.test(hint) && !/\(localStorage\)/.test(hint));
 
@@ -149,7 +151,21 @@ check("B9 no localStorage.setItem(\"ct_key\" anywhere; ls.setItem(\"ct_key\" onl
   (html.match(/\.setItem\("ct_key"/g) || []).length === 2 &&
   /byokStore\(/.test(inputWire) && !/localStorage/.test(inputWire));
 
-// B10: the rule scoped to the Forget key button (.keyopts .auth-btn or
+// B13: the command dialog has its own Clear key next to Run, wired to the same
+// clearKey(). The behaviour is driven here with fake elements and storages.
+check("B13 clearKey empties the input, unticks Remember and clears both storages; the next key read is empty", attempt(() => {
+  const els = { "#llmKey": { value: KEY }, "#llmRemember": { checked: true } };
+  const ls = fake({ ct_key: KEY, ct_remember: "1", ct_provider: "anthropic" }), ss = fake({ ct_key: KEY });
+  new Function("$", "byokLS", "byokSS", "byokForget", clearSrc + "\nclearKey();")(s => els[s], ls, ss, fn("byokForget"));
+  return els["#llmKey"].value.trim() === "" && els["#llmRemember"].checked === false &&
+    !ls.m.has("ct_key") && !ls.m.has("ct_remember") && !ss.m.has("ct_key") && ls.m.get("ct_provider") === "anthropic";
+}));
+check("B14 the dialog has a type=button Clear key with data-action clearKey, handled by clearKey() with a status text",
+  /<button type="button" class="auth-btn" id="modalKeyClear" data-action="clearKey">Clear key<\/button>/.test(html) &&
+  /a==="clearKey"\)\{clearKey\(\);document\.getElementById\("keyState"\)\.textContent=KEY_CLEARED;\}/.test(html) &&
+  /id="keyState" role="status"/.test(html) && /id="keyMsg" role="status"/.test(html));
+
+// B10: the rule scoped to the Clear key button (.keyopts .auth-btn or
 // #llmForget) makes it a touch target: min-height (or height) >= 52px (rem/em
 // at 16px), centred text (inline-flex/flex + align-items:center) and
 // box-sizing:border-box. The global .auth-btn rule is not accepted.
