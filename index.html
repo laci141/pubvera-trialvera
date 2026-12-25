@@ -110,22 +110,27 @@
     border-radius:.5rem;padding:.6rem;color:#e0e0e0;font-size:.9rem}
   .keyrow select option{background:#1a1a2e}
   .keyhint{font-size:.8rem;line-height:1.5;color:#bdbdbd;margin-top:.5rem}
-  /* BYOK key options: the Remember box and Forget key share one wrapping row.
+  /* BYOK key options: the Remember box and Clear key share one wrapping row.
      The .search-box input rule above would stretch the checkbox to full width
-     with 1rem padding, so it is reset here. Forget key reuses .auth-btn. */
+     with 1rem padding, so it is reset here. Clear key reuses .auth-btn. */
   .keyopts{display:flex;align-items:center;flex-wrap:wrap;gap:.5rem 1rem;margin-top:.6rem}
   .keyopts span{display:inline-flex;align-items:center;gap:.4rem}
   .keyopts label{margin:0;font-size:.8rem;cursor:pointer}
-  /* Forget key is a touch target: at least 52px tall with centred text. Scoped
+  /* Clear key is a touch target: at least 52px tall with centred text. Scoped
      to the key row so the header Sign in / Sign out buttons keep .auth-btn as is.
      The selector outranks the 768px .auth-btn override, so the size holds on a
      phone. Under 480px it takes the full row; border-box keeps it inside. */
   .keyopts .auth-btn{min-height:52px;padding:0 20px;display:inline-flex;align-items:center;
     justify-content:center;box-sizing:border-box;font-size:.85rem}
   @media(max-width:480px){.keyopts .auth-btn{flex:1 1 100%;max-width:100%}}
+  /* Key state and Clear key inside the command dialog, next to Run. */
+  .key-msg,.hero .keyopts .key-msg{margin:0;font-size:.82rem;color:#c9d1e3;align-self:center;text-align:left}
+  .key-row{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:.5rem .9rem;margin-top:.8rem}
+  .key-row .key-msg{flex:1 1 12rem}
+  .key-row .auth-btn{min-height:44px;padding:0 18px;font-size:.85rem}
   .search-box .keyopts input[type=checkbox]{width:auto;padding:0;margin:0;accent-color:#2fd6a6;cursor:pointer}
   /* The Remember row is a touch target as well: a 24px box and a 52px row, the
-     same height as Forget key. The label (for=llmRemember) fills the row height,
+     same height as Clear key. The label (for=llmRemember) fills the row height,
      so a tap anywhere on the text line toggles the box. Same selector weight as
      the reset above and later in the file, so the size wins over width:auto.
      The side padding sits on the label, not on the span, and the label grows to
@@ -326,6 +331,7 @@
   .rel-steps.rel-steps-err{border-color:rgba(255,107,107,.7)}
   .dl-trigger.dl-ready{border:2px solid #2fd6a6;color:#2fd6a6}
   .rel-pass{font-size:.78rem;color:#b8bfd0;margin:.2rem 0}
+  .sum-scope{font-size:.82rem;color:#c9d1e3;margin:.5rem 0}
   .ai-panel ul.caveats li{border-color:rgba(251,191,36,.25);color:#e8d9b0}
   .ai-disclaimer{font-size:.8rem;color:#fbbf24;background:rgba(251,191,36,.08);border:1px solid rgba(251,191,36,.25);
     border-radius:.5rem;padding:.5rem .8rem;margin-top:.8rem}
@@ -513,9 +519,10 @@
     <div class="model-hint" id="modelHint"></div>
     <div class="keyopts">
       <span><input id="llmRemember" type="checkbox"><label for="llmRemember">Remember key on this device</label></span>
-      <button type="button" class="auth-btn" id="llmForget">Forget key</button>
+      <button type="button" class="auth-btn" id="llmForget">Clear key</button>
+      <p class="key-msg" id="keyMsg" role="status"></p>
     </div>
-    <div class="keyhint">By default your key is kept only for this tab and cleared when the tab closes; Remember keeps it in this browser until you press Forget key. With a key, your query and the result data are sent to the provider you choose (via the <code>X-LLM-Key</code> header) and an AI synthesis panel is added to every result. The key is never logged or stored on our server. Informational only, not medical advice.</div>
+    <div class="keyhint">By default your key is kept only for this tab and cleared when the tab closes; Remember keeps it in this browser until you press Clear key. With a key, your query and the result data are sent to the provider you choose (via the <code>X-LLM-Key</code> header) and an AI synthesis panel is added to every result. The key is never logged or stored on our server. Informational only, not medical advice.</div>
   </div>
 </section>
 
@@ -754,6 +761,17 @@ function byokForget(ls,ss){
   byokTry(()=>ls.removeItem("ct_remember"));
   byokTry(()=>ss.removeItem("ct_key"));
 }
+// clearKey is the one place both Clear key buttons (start page and command
+// dialog) go through: the input, the Remember box and both storages. run() and
+// reviewNext() read the key from the input, so the next request carries none.
+const KEY_CLEARED="✓ Key cleared from this browser.";
+function clearKey(){
+  $("#llmKey").value="";$("#llmRemember").checked=false;byokForget(byokLS,byokSS);
+}
+function keyStateText(key,remember){
+  if(!key)return "No AI key set: results come without an AI synthesis.";
+  return remember?"🔑 AI key set and remembered on this device.":"🔑 AI key set for this tab.";
+}
 // Reading window.localStorage itself can throw, so each is read once here.
 const byokLS=byokTry(()=>window.localStorage,null), byokSS=byokTry(()=>window.sessionStorage,null);
 (function load(){const b=byokLoad(byokLS,byokSS);if(b.key)$("#llmKey").value=b.key;$("#llmRemember").checked=b.remember;
@@ -763,7 +781,8 @@ const byokLS=byokTry(()=>window.localStorage,null), byokSS=byokTry(()=>window.se
   updateModelHint();fillModelOptions();})();
 $("#llmKey").addEventListener("input",e=>byokStore(e.target.value,$("#llmRemember").checked,byokLS,byokSS));
 $("#llmRemember").addEventListener("change",e=>byokStore($("#llmKey").value,e.target.checked,byokLS,byokSS));
-$("#llmForget").addEventListener("click",()=>{$("#llmKey").value="";$("#llmRemember").checked=false;byokForget(byokLS,byokSS);});
+$("#llmForget").addEventListener("click",()=>{clearKey();$("#keyMsg").textContent=KEY_CLEARED;});
+$("#llmKey").addEventListener("input",()=>{$("#keyMsg").textContent="";});
 $("#llmProvider").addEventListener("change",e=>{localStorage.setItem("ct_provider",e.target.value);applyDefaultModel();updateModelHint();fillModelOptions();});
 $("#llmModel").addEventListener("input",e=>{localStorage.setItem("ct_model",e.target.value);updateModelHint();});
 
@@ -822,6 +841,8 @@ function openGroup(g){
     <p class="cmd-desc" id="cmdDesc"></p>
     <div id="fields"></div>
     <button class="btn" id="runBtn">Run</button>
+    <div class="key-row"><p class="key-msg" id="keyState" role="status">${keyStateText($("#llmKey").value.trim(),$("#llmRemember").checked)}</p>
+      <button type="button" class="auth-btn" id="modalKeyClear" data-action="clearKey">Clear key</button></div>
     <div class="results" id="res"></div>`;
   const sel=$("#cmdSel");
   sel.addEventListener("change",()=>renderFields(g,sel.value));
@@ -860,6 +881,7 @@ mc.addEventListener("click",e=>{
   else if(a==="signIn")pubveraSignIn();
   else if(a==="clear")document.getElementById("res").innerHTML="";
   else if(a==="reviewNext")reviewNext(b.dataset.cmd,b);
+  else if(a==="clearKey"){clearKey();document.getElementById("keyState").textContent=KEY_CLEARED;}
 });
 mc.addEventListener("input",e=>{
   if(e.target.id==="f_limit")document.getElementById("lv").textContent=e.target.value;
@@ -1221,6 +1243,18 @@ function relNext(cmd){
   return '<button type="button" class="rel-next" data-action="reviewNext" data-cmd="'+esc(cmd)+'">▶ Step '+nx.n+' of '+steps.length+
     ': check trials '+nx.from+'–'+nx.to+'</button><span class="rel-next-note" role="status"></span>';
 }
+// summaryScope says what the summary text was written from. The model reads the
+// first REVIEW_BATCH rows only, while the totals it quotes are counted by the
+// server over every row, and a review pass adds labels but never rewrites the
+// text (live 2026-12-25: 5 of 17 on-topic trials came after row 60).
+function summaryScope(cmd){
+  const d=cmd&&lastData[cmd];
+  if(!d||!d.reviewedTo||!Array.isArray(d.rows))return "";
+  const first=relStepList(d)[0].to,total=d.rows.length;
+  if(first>=total)return "";
+  return '<p class="sum-scope">ℹ️ The AI read trials 1–'+first+' to write this summary; the totals count all '+total+
+    '. Checking more trials adds labels to the table but does not change this text.</p>';
+}
 const REL_STATE={done:"✓ done",next:"▶ next",wait:"waiting"};
 function relSteps(cmd){
   const d=cmd&&lastData[cmd];
@@ -1316,7 +1350,7 @@ async function reviewNext(cmd,btn){
   if(!d||!d.req||!d.reviewedTo)return;
   const note=btn.parentNode.querySelector(".rel-next-note");
   const key=$("#llmKey").value.trim();
-  if(!key){if(note)note.textContent="Enter your AI key above to review more trials.";return;}
+  if(!key){if(note)note.textContent="Enter your AI key on the start page to review more trials.";return;}
   const offset=d.reviewedTo;
   const body=Object.assign({},d.req.body,{review_offset:offset,review_anchors:relAnchors(d,offset)});
   const headers={"Content-Type":"application/json","X-LLM-Key":key,"X-LLM-Provider":body.provider||$("#llmProvider").value};
@@ -1357,6 +1391,7 @@ function renderSynthesis(payload){
     <h3>🤖 AI Synthesis <span class="meta">${esc(payload.llm_source||"")}${s.model?" · "+esc(s.model):""}${s.generated_at?" · analysed "+esc(fmtStamp(s.generated_at)):""}</span></h3>
     ${s.grounding_note?`<div class="grounding-note">⚠️ ${esc(s.grounding_note)}</div>`:""}
     <p class="sum">${esc(s.summary)}</p>
+    ${summaryScope(renderRelCmd)}
     ${li(s.key_points)?`<h4>Key points</h4>${li(s.key_points)}`:""}
     ${Array.isArray(s.caveats)&&s.caveats.length?`<h4>Caveats</h4><ul class="caveats">${s.caveats.map(x=>`<li>${esc(x)}</li>`).join("")}</ul>`:""}
     ${relBlock(s,renderRelCmd)}

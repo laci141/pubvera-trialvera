@@ -35,9 +35,9 @@ const sandbox = {
   fetch: async (url, opts) => { calls.push({ url, opts }); return reply; },
 };
 vm.runInNewContext(escSrc + "\n" + relSrc +
-  "\n__expose.f={buildRelIndex,relSummary,relNext,relBlock,relSteps,relStepList,relAnchors,mergeReview,reviewNext,REVIEW_BATCH,REL_ANCHORS};",
+  "\n__expose.f={buildRelIndex,relSummary,relNext,relBlock,relSteps,relStepList,relAnchors,mergeReview,reviewNext,summaryScope,REVIEW_BATCH,REL_ANCHORS};",
   sandbox, { filename: "review_next.js" });
-const { buildRelIndex, relSummary, relNext, relBlock, relSteps, relStepList, relAnchors, mergeReview, reviewNext, REVIEW_BATCH, REL_ANCHORS } = sandbox.__expose.f;
+const { buildRelIndex, relSummary, relNext, relBlock, relSteps, relStepList, relAnchors, mergeReview, reviewNext, summaryScope, REVIEW_BATCH, REL_ANCHORS } = sandbox.__expose.f;
 
 let failed = 0;
 function check(label, ok, detail) {
@@ -58,6 +58,19 @@ function fresh() {
 }
 
 check("batch size is 60", REVIEW_BATCH === 60);
+
+// The summary text is written from the first pass only (live 2026-12-25).
+{
+  const d = fresh(), t = summaryScope("search");
+  check("scope line names the rows read and the total", t.includes("read trials 1–60 ") && t.includes("count all 190."), t);
+  d.reviewPasses = [{ from: 61, to: 120 }]; d.reviewedTo = 120;
+  check("scope line still says 1–60 after a review pass", summaryScope("search") === t);
+  d.reviewPasses = []; d.reviewedTo = 60; d.rows = rows.slice(0, 60);
+  check("no scope line when the first pass read every row", summaryScope("search") === "");
+  d.rows = rows; d.reviewedTo = 0;
+  check("no scope line without an AI pass or for an unknown command", summaryScope("search") === "" && summaryScope("nope") === "" && summaryScope("") === "");
+  check("the panel prints the scope line right under the summary", /<p class="sum">\$\{esc\(s\.summary\)\}<\/p>\s*\$\{summaryScope\(renderRelCmd\)\}/.test(html));
+}
 
 // Anchors (live 2026-11-25: pass 1 called IVF+aspirin trials partial, pass 2
 // on_topic): the review pass carries earlier labels, spread over the labels.
