@@ -522,7 +522,7 @@
       <button type="button" class="auth-btn" id="llmForget">Clear key</button>
       <p class="key-msg" id="keyMsg" role="status"></p>
     </div>
-    <div class="keyhint">By default your key is kept only for this tab and cleared when the tab closes; Remember keeps it in this browser until you press Clear key. With a key, your query and the result data are sent to the provider you choose (via the <code>X-LLM-Key</code> header) and an AI synthesis panel is added to every result. The key is never logged or stored on our server. Informational only, not medical advice.</div>
+    <div class="keyhint">By default your key is not saved: it is gone when you reload or close the page. Remember keeps it in this browser until you press Clear key. With a key, your query and the result data are sent to the provider you choose (via the <code>X-LLM-Key</code> header) and an AI synthesis panel is added to every result. The key is never logged or stored on our server. Informational only, not medical advice.</div>
   </div>
 </section>
 
@@ -730,9 +730,10 @@ function applyDefaultModel(){
 }
 
 // ---- BYOK key storage ----
-// The key lives in sessionStorage by default: it survives a reload and is gone
-// when the tab closes. Only the opt-in "Remember key on this device" box puts
-// it in localStorage (with ct_remember=1). Provider and model are not secrets
+// By default the key is not stored: it lives in the input and is gone on reload
+// or close, as in Corpova. Only the opt-in "Remember key on this device" box puts
+// it in localStorage (with ct_remember=1). sessionStorage is only cleaned, to
+// drop a key left there by the older build. Provider and model are not secrets
 // and stay in localStorage. Every storage call goes through byokTry: storage
 // can throw (private mode, blocked site data), and then the key just lives in
 // the input for this page. ls/ss are parameters so a Node test can pass fakes.
@@ -745,7 +746,7 @@ function byokStore(key,remember,ls,ss){
   }else{
     byokTry(()=>ls.removeItem("ct_key"));
     byokTry(()=>ls.removeItem("ct_remember"));
-    byokTry(()=>{if(key)ss.setItem("ct_key",key);else ss.removeItem("ct_key");});
+    byokTry(()=>ss.removeItem("ct_key"));
   }
 }
 // A localStorage ct_key saved before the Remember box existed counts as
@@ -753,7 +754,8 @@ function byokStore(key,remember,ls,ss){
 function byokLoad(ls,ss){
   const saved=byokTry(()=>ls.getItem("ct_key"),null);
   if(saved){byokTry(()=>ls.setItem("ct_remember","1"));return {key:saved,remember:true};}
-  return {key:byokTry(()=>ss.getItem("ct_key"),null)||"",
+  byokTry(()=>ss.removeItem("ct_key"));
+  return {key:"",
     remember:byokTry(()=>ls.getItem("ct_remember"),null)==="1"};
 }
 function byokForget(ls,ss){
@@ -770,7 +772,7 @@ function clearKey(){
 }
 function keyStateText(key,remember){
   if(!key)return "No AI key set: results come without an AI synthesis.";
-  return remember?"🔑 AI key set and remembered on this device.":"🔑 AI key set for this tab.";
+  return remember?"🔑 AI key set and remembered on this device.":"🔑 AI key set until you reload or close the page.";
 }
 // Reading window.localStorage itself can throw, so each is read once here.
 const byokLS=byokTry(()=>window.localStorage,null), byokSS=byokTry(()=>window.sessionStorage,null);

@@ -1,6 +1,7 @@
-// BYOK key storage test (B1-B12): the LLM key lives in sessionStorage by
-// default, moves to localStorage only behind the "Remember key on this device"
-// box, and "Clear key" clears it from both storages.
+// BYOK key storage test (B1-B14): by default the LLM key is not stored at all,
+// it goes to localStorage only behind the "Remember key on this device"
+// box, and "Clear key" removes it. A sessionStorage key left by the older
+// build is deleted.
 //
 // Run: node tools/byok_storage_test.js
 //
@@ -72,10 +73,10 @@ const thrower = {
 };
 const KEY = "test-key-0000-not-real";
 
-check("B1 default save (remember off) puts ct_key in sessionStorage, not localStorage", attempt(() => {
+check("B1 default save (remember off) stores ct_key nowhere", attempt(() => {
   const ls = fake(), ss = fake();
   fn("byokStore")(KEY, false, ls, ss);
-  return ss.m.get("ct_key") === KEY && !ls.m.has("ct_key") && !ls.m.has("ct_remember");
+  return !ss.m.has("ct_key") && !ls.m.has("ct_key") && !ls.m.has("ct_remember");
 }));
 
 check("B2 remember on puts ct_key and ct_remember=1 in localStorage (and none in sessionStorage)", attempt(() => {
@@ -84,19 +85,20 @@ check("B2 remember on puts ct_key and ct_remember=1 in localStorage (and none in
   return ls.m.get("ct_key") === KEY && ls.m.get("ct_remember") === "1" && !ss.m.has("ct_key");
 }));
 
-check("B3 turning remember off removes localStorage ct_key and ct_remember, key kept in sessionStorage", attempt(() => {
+check("B3 turning remember off removes ct_key from both storages and ct_remember", attempt(() => {
   const ls = fake({ ct_key: KEY, ct_remember: "1" }), ss = fake();
   fn("byokStore")(KEY, false, ls, ss);
-  return !ls.m.has("ct_key") && !ls.m.has("ct_remember") && ss.m.get("ct_key") === KEY;
+  return !ls.m.has("ct_key") && !ls.m.has("ct_remember") && !ss.m.has("ct_key");
 }));
 
 const loadIIFE = (/\(function load\(\)\{[\s\S]*?\}\)\(\);/.exec(html) || [""])[0];
 check("B4 migration: an existing localStorage ct_key loads, remember=true, ct_remember=1 set, key kept; load() checks the box", attempt(() => {
   const ls = fake({ ct_key: KEY, ct_provider: "zai" }), ss = fake();
   const r = fn("byokLoad")(ls, ss);
-  const fresh = fn("byokLoad")(fake(), fake({ ct_key: KEY }));
+  const old = fake({ ct_key: KEY });
+  const fresh = fn("byokLoad")(fake(), old);
   return r.key === KEY && r.remember === true && ls.m.get("ct_remember") === "1" && ls.m.get("ct_key") === KEY &&
-    fresh.key === KEY && fresh.remember === false &&
+    fresh.key === "" && fresh.remember === false && !old.m.has("ct_key") &&
     /byokLoad\(/.test(loadIIFE) && /\$\("#llmRemember"\)\.checked=/.test(loadIIFE);
 }));
 
@@ -135,8 +137,8 @@ check("B7 #llmRemember is a checkbox with a <label for> \"Remember key on this d
   /\btype="button"/.test(forgetTag[0]) && forgetTag[1] === "Clear key");
 
 const hint = ((/<div class="keyhint">([\s\S]*?)<\/div>/.exec(html) || ["", ""])[1]).replace(/\s+/g, " ");
-check("B8 .keyhint: tab-only default, Remember, Clear key, query and results go to the chosen provider, not logged, not medical advice",
-  /only for this tab/.test(hint) && /tab closes/.test(hint) && /\bRemember\b/.test(hint) && /Clear key/.test(hint) &&
+check("B8 .keyhint: not saved by default, Remember, Clear key, query and results go to the chosen provider, not logged, not medical advice",
+  /not saved/.test(hint) && /reload or close the page/.test(hint) && /\bRemember\b/.test(hint) && /Clear key/.test(hint) &&
   /query/.test(hint) && /result/.test(hint) && /provider you choose/.test(hint) &&
   /never logged/i.test(hint) && /not medical advice/.test(hint) && !/\(localStorage\)/.test(hint));
 
@@ -148,7 +150,7 @@ const inputWire = (/\$\("#llmKey"\)\.addEventListener\("input",[^\n]*/.exec(html
 check("B9 no localStorage.setItem(\"ct_key\" anywhere; ls.setItem(\"ct_key\" only in byokStore's remember branch; the input listener goes through byokStore",
   !/localStorage\.setItem\(\s*["']ct_key/.test(html) &&
   /ls\.setItem\("ct_key"/.test(rememberPath) && !/ls\.setItem\("ct_key"/.test(defaultPath) &&
-  (html.match(/\.setItem\("ct_key"/g) || []).length === 2 &&
+  (html.match(/\.setItem\("ct_key"/g) || []).length === 1 &&
   /byokStore\(/.test(inputWire) && !/localStorage/.test(inputWire));
 
 // B13: the command dialog has its own Clear key next to Run, wired to the same
