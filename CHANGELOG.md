@@ -3,6 +3,12 @@
 All notable changes to Trialvera are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## 2026-12-27
+
+### Changed
+
+- Without "Remember key on this device" the AI key is no longer kept after a page reload, as in Corpova.
+
 ## 2026-12-25
 
 ### Added
