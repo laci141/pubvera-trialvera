@@ -129,44 +129,44 @@ const (
 
 // The fixed notices. Every successful result starts with one of them.
 const (
-	mcpNoticeNone     = mcpInfo + "NO RECORDS - no trial matched this query. Try fewer or different words. Absence of results is not evidence that no trial exists."
-	mcpNoticeOK       = mcpInfo + "REGISTRY MATCHES - ClinicalTrials.gov records found by full-text search. The match is broad: check each trial's conditions before relying on it."
-	mcpNoticePartial  = mcpInfo + "PARTIAL LIST - the requested number of trials was returned; more matching trials may exist and the total is not known. The match is broad: check each trial's conditions before relying on it."
-	mcpNoticeCut      = mcpWarn + "RESULTS CUT - the list was shortened to fit the size limit. Tell the user the list is incomplete."
-	mcpNoticeRisk     = mcpInfo + "HEURISTIC SCORE - score and level are computed by Trialvera's registry CLI from public registry fields; they are not a ClinicalTrials.gov field and not a judgement of the trial's quality or safety. Tell the user this."
+	mcpNoticeNone     = mcpInfo + "NO RECORDS - no trial matched this query. A search with fewer or different words may find more. Absence of results is not evidence that no trial exists."
+	mcpNoticeOK       = mcpInfo + "REGISTRY MATCHES - ClinicalTrials.gov records found by full-text search. The match is broad: a trial's conditions field shows what it studies."
+	mcpNoticePartial  = mcpInfo + "PARTIAL LIST - the requested number of trials was returned; more matching trials may exist and the total is not known. The match is broad: a trial's conditions field shows what it studies."
+	mcpNoticeCut      = mcpWarn + "RESULTS CUT - the list was shortened to fit the size limit. The list is incomplete."
+	mcpNoticeRisk     = mcpInfo + "HEURISTIC SCORE - score and level are computed by Trialvera's registry CLI from public registry fields; they are not a ClinicalTrials.gov field and not a judgement of the trial's quality or safety."
 	mcpNoticeTimeline = mcpInfo + "REGISTRY DATES - these are the dates the registry posts for this trial; an event with no posted date is omitted."
 	mcpNoticeSimilar  = mcpInfo + "SIMILAR TRIALS - related trials chosen by a simple registry-field score (see match_basis), not equivalent trials."
 	mcpNoticeNotFound = mcpInfo + "NOT FOUND - ClinicalTrials.gov has no record for this NCT number. This does not mean the trial does not exist elsewhere."
 
-	mcpNoticeRecruitingNone    = mcpInfo + "NO RECORDS - no RECRUITING trial matched this condition. Try a broader or different condition term. This is not proof that no trial exists: trials not yet recruiting or enrolling by invitation are not included."
-	mcpNoticeRecruitingPartial = mcpInfo + "PARTIAL LIST - total_matching is the registry's count of RECRUITING trials whose condition matches; more exist than were returned. Tell the user the list is partial and how many match in total."
+	mcpNoticeRecruitingNone    = mcpInfo + "NO RECORDS - no RECRUITING trial matched this condition. A broader or different condition term may find more. This is not proof that no trial exists: trials not yet recruiting or enrolling by invitation are not included."
+	mcpNoticeRecruitingPartial = mcpInfo + "PARTIAL LIST - total_matching is the registry's count of RECRUITING trials whose condition matches; more exist than were returned. The list is partial."
 	mcpNoticeRecruitingAll     = mcpInfo + "ALL LISTED - every RECRUITING trial whose condition matches is listed. Status RECRUITING only: trials not yet recruiting or enrolling by invitation are not included."
 )
 
 // mcpInstructions is sent to the client at initialize.
 const mcpInstructions = "Trialvera reads ClinicalTrials.gov registry records: full-text trial search, recruiting trials of a condition with the registry's total count, a heuristic risk score, a registry timeline and similar trials for an NCT number. " +
-	"Every tool result starts with a notice field: read the notice field first and follow it. " +
+	"Every tool result starts with a notice field that states what the result does and does not show. " +
 	"Results are registry data, not medical advice. " +
 	"Absence of records is not evidence that no trial exists. " +
-	"An error \"server busy, retry shortly\" means wait a few seconds before calling again."
+	"An error \"server busy, retry shortly\" means that another request is running; a call a few seconds later can succeed."
 
 // mcpBusyRule ends every tool description.
-const mcpBusyRule = "An error \"server busy, retry shortly\" means wait a few seconds and call again."
+const mcpBusyRule = "An error \"server busy, retry shortly\" means that another request is running; a call a few seconds later can succeed."
 
 const (
 	mcpSearchDescription = "Search ClinicalTrials.gov trials by free text. " +
 		"This is the registry's full-text search (its query.term): the match is broad, there is no condition filter, and the registry gives no total count. " +
 		"Returns up to 100 flat rows in the registry's order (id, title, status, phase, conditions, interventions, sponsor, enrollment, start_date, primary_completion_date, completion_date, countries, has_results, last_update) with notice, status, returned, requested and truncated. " +
-		"limit: default 25, max 100 a call. Check each trial's conditions before relying on it. " +
-		"For recruiting trials of a condition use recruiting_trials. " +
-		"Read the \"notice\" field first: if it says PARTIAL LIST or RESULTS CUT, the user must be told the list is partial. " +
+		"limit: default 25, max 100 a call. A row's conditions field shows what the trial studies. " +
+		"recruiting_trials lists the recruiting trials of a condition. " +
+		"The \"notice\" field says PARTIAL LIST or RESULTS CUT when the list is partial. " +
 		mcpBusyRule
 	mcpRecruitingDescription = "Trials that are recruiting now for a condition or disease. " +
 		"Searches the registry's condition field (its query.cond), not free text, and keeps only trials whose overall status is RECRUITING (not NOT_YET_RECRUITING or ENROLLING_BY_INVITATION). " +
 		"total_matching is the registry's real count of such trials; returned is how many rows this call carries. " +
 		"Returns flat rows in the registry's order, with the same keys as search_trials, plus notice, status, total_matching, returned, requested and truncated. " +
 		"limit: default 25, max 100 a call. " +
-		"Read the \"notice\" field first: if it says PARTIAL LIST or RESULTS CUT, the user must be told the list is partial. " +
+		"The \"notice\" field says PARTIAL LIST or RESULTS CUT when the list is partial. " +
 		mcpBusyRule
 	mcpRiskDescription = "Heuristic risk score for one trial, by NCT number. " +
 		"An explainable 0-100 score computed by Trialvera's registry CLI from five signals: status and termination history, posted enrollment, geographic breadth, sponsor track record, and trial phase; each factor's points are returned. " +
@@ -300,8 +300,8 @@ func mcpLimitArg(limit, def, max int) (int, error) {
 // Tool error messages. Nothing the CLI prints on stderr is ever passed on.
 var (
 	errMCPBusy       = errors.New("server busy, retry shortly")
-	errMCPStopped    = errors.New("request stopped, try again")
-	errMCPUpstream   = errors.New("upstream data source failed, try again later")
+	errMCPStopped    = errors.New("request stopped; a later call may succeed")
+	errMCPUpstream   = errors.New("upstream data source failed; a later call may succeed")
 	errMCPUnexpected = errors.New("unexpected data")
 	errMCPTooLarge   = errors.New("result too large")
 	// errMCPNotFound is exit code 3, HTTP 404 for a well-formed unknown NCT id.

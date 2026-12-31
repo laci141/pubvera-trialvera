@@ -356,11 +356,11 @@ const (
 	info = "\xe2\x84\xb9\xef\xb8\x8f "
 	warn = "\xe2\x9a\xa0\xef\xb8\x8f "
 
-	wantNoticeNone     = info + "NO RECORDS - no trial matched this query. Try fewer or different words. Absence of results is not evidence that no trial exists."
-	wantNoticeOK       = info + "REGISTRY MATCHES - ClinicalTrials.gov records found by full-text search. The match is broad: check each trial's conditions before relying on it."
-	wantNoticePartial  = info + "PARTIAL LIST - the requested number of trials was returned; more matching trials may exist and the total is not known. The match is broad: check each trial's conditions before relying on it."
-	wantNoticeCut      = warn + "RESULTS CUT - the list was shortened to fit the size limit. Tell the user the list is incomplete."
-	wantNoticeRisk     = info + "HEURISTIC SCORE - score and level are computed by Trialvera's registry CLI from public registry fields; they are not a ClinicalTrials.gov field and not a judgement of the trial's quality or safety. Tell the user this."
+	wantNoticeNone     = info + "NO RECORDS - no trial matched this query. A search with fewer or different words may find more. Absence of results is not evidence that no trial exists."
+	wantNoticeOK       = info + "REGISTRY MATCHES - ClinicalTrials.gov records found by full-text search. The match is broad: a trial's conditions field shows what it studies."
+	wantNoticePartial  = info + "PARTIAL LIST - the requested number of trials was returned; more matching trials may exist and the total is not known. The match is broad: a trial's conditions field shows what it studies."
+	wantNoticeCut      = warn + "RESULTS CUT - the list was shortened to fit the size limit. The list is incomplete."
+	wantNoticeRisk     = info + "HEURISTIC SCORE - score and level are computed by Trialvera's registry CLI from public registry fields; they are not a ClinicalTrials.gov field and not a judgement of the trial's quality or safety."
 	wantNoticeTimeline = info + "REGISTRY DATES - these are the dates the registry posts for this trial; an event with no posted date is omitted."
 	wantNoticeSimilar  = info + "SIMILAR TRIALS - related trials chosen by a simple registry-field score (see match_basis), not equivalent trials."
 	wantNoticeNotFound = info + "NOT FOUND - ClinicalTrials.gov has no record for this NCT number. This does not mean the trial does not exist elsewhere."
@@ -475,7 +475,7 @@ func TestMCPToolDescriptions(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := map[string][]string{
-		"search_trials":     {"full-text search", "ClinicalTrials.gov", "no condition filter", "total", "registry's order", "100", "For recruiting trials of a condition use recruiting_trials."},
+		"search_trials":     {"full-text search", "ClinicalTrials.gov", "no condition filter", "total", "registry's order", "100", "recruiting_trials lists the recruiting trials of a condition."},
 		"trial_risk":        {"0-100", "status and termination history", "enrollment", "geographic breadth", "sponsor track record", "phase", "points"},
 		"trial_timeline":    {"start", "primary completion", "completion", "last-update", "omitted"},
 		"similar_trials":    {"primary condition", "+2", "+1 per additional shared condition", "+1 per shared intervention word", "no ML", "total_found is the number of matches returned after the limit, not a total."},
@@ -484,7 +484,7 @@ func TestMCPToolDescriptions(t *testing.T) {
 	if len(want) != len(res.Tools) {
 		t.Errorf("checked %d descriptions, tools/list has %d tools", len(want), len(res.Tools))
 	}
-	const busy = `An error "server busy, retry shortly" means wait a few seconds and call again.`
+	const busy = `An error "server busy, retry shortly" means that another request is running; a call a few seconds later can succeed.`
 	for _, tool := range res.Tools {
 		for _, w := range want[tool.Name] {
 			if !strings.Contains(tool.Description, w) {
@@ -496,13 +496,31 @@ func TestMCPToolDescriptions(t *testing.T) {
 		}
 	}
 	instr := cs.InitializeResult().Instructions
-	for _, w := range []string{"notice field first", "not medical advice", "not evidence", "recruiting trials"} {
+	for _, w := range []string{"notice field", "not medical advice", "not evidence", "recruiting trials"} {
 		if !strings.Contains(instr, w) {
 			t.Errorf("instructions lack %q: %q", w, instr)
 		}
 	}
 	if si := cs.InitializeResult().ServerInfo; si == nil || si.Name != "trialvera" || si.Title != "Trialvera" || si.Version != appVersion {
 		t.Errorf("server info %+v, want trialvera / Trialvera / %s", si, appVersion)
+	}
+}
+
+// Tool texts state facts; they do not tell the model how to behave.
+func TestMCPTextsStateFactsOnly(t *testing.T) {
+	texts := []string{mcpInstructions, mcpSearchDescription, mcpRecruitingDescription, mcpRiskDescription,
+		mcpTimelineDescription, mcpSimilarDescription, mcpNoticeNone, mcpNoticeOK, mcpNoticePartial, mcpNoticeCut,
+		mcpNoticeRisk, mcpNoticeTimeline, mcpNoticeSimilar, mcpNoticeNotFound, mcpNoticeRecruitingNone,
+		mcpNoticeRecruitingPartial, mcpNoticeRecruitingAll, errMCPBusy.Error(), errMCPStopped.Error(),
+		errMCPUpstream.Error(), errMCPUnexpected.Error(), errMCPTooLarge.Error()}
+	banned := []string{"tell the user", "must be told", "follow it", "read the", "read it", "check each",
+		"try again", "try a ", "try fewer", "wait a few", "do not ", "use recruiting_trials"}
+	for _, text := range texts {
+		for _, b := range banned {
+			if strings.Contains(strings.ToLower(text), b) {
+				t.Errorf("text tells the model what to do (%q): %q", b, text)
+			}
+		}
 	}
 }
 
@@ -768,7 +786,7 @@ func TestMCPUpstreamFailureHidesStderr(t *testing.T) {
 		logs := captureMCPLog(t)
 		cs := connectMCP(t, serveTest(t))
 		text := callErr(t, cs, c.tool, c.args)
-		if text != "upstream data source failed, try again later" {
+		if text != "upstream data source failed; a later call may succeed" {
 			t.Errorf("%s: error %q", c.tool, text)
 		}
 		if strings.Contains(logs.String(), stderrCanary) {
@@ -991,8 +1009,8 @@ func TestWebRoutesUnchangedByMCP(t *testing.T) {
 
 // The recruiting_trials notices, written out like the ones above.
 const (
-	wantNoticeRecruitingNone    = info + "NO RECORDS - no RECRUITING trial matched this condition. Try a broader or different condition term. This is not proof that no trial exists: trials not yet recruiting or enrolling by invitation are not included."
-	wantNoticeRecruitingPartial = info + "PARTIAL LIST - total_matching is the registry's count of RECRUITING trials whose condition matches; more exist than were returned. Tell the user the list is partial and how many match in total."
+	wantNoticeRecruitingNone    = info + "NO RECORDS - no RECRUITING trial matched this condition. A broader or different condition term may find more. This is not proof that no trial exists: trials not yet recruiting or enrolling by invitation are not included."
+	wantNoticeRecruitingPartial = info + "PARTIAL LIST - total_matching is the registry's count of RECRUITING trials whose condition matches; more exist than were returned. The list is partial."
 	wantNoticeRecruitingAll     = info + "ALL LISTED - every RECRUITING trial whose condition matches is listed. Status RECRUITING only: trials not yet recruiting or enrolling by invitation are not included."
 )
 
@@ -1247,7 +1265,7 @@ func TestMCPRecruitingUpstreamFailureHidesStderr(t *testing.T) {
 		logs := captureMCPLog(t)
 		cs := connectMCP(t, serveTest(t))
 		text := callErr(t, cs, "recruiting_trials", map[string]any{"condition": "COPD"})
-		if text != "upstream data source failed, try again later" {
+		if text != "upstream data source failed; a later call may succeed" {
 			t.Errorf("exit %d: error %q", code, text)
 		}
 		if strings.Contains(logs.String(), stderrCanary) {
